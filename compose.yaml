@@ -1,0 +1,64 @@
+x-app: &app
+  image: rust-app:local
+  build:
+    context: .
+  env_file:
+    - .env.docker
+  environment:
+    DATABASE_URL: postgres://laravel:${POSTGRES_PASSWORD:-laravel}@db:5432/laravel
+    DB_CONNECTION: postgres
+    SESSION_DRIVER: database
+    CACHE_STORE: database
+    QUEUE_CONNECTION: database
+  volumes:
+    - storage:/app/storage
+  stop_grace_period: 30s
+
+services:
+  app:
+    <<: *app
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  queue:
+    <<: *app
+    command: ["queue:work"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: ["migrate", "--force"]
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    restart: "no"
+
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: laravel
+      POSTGRES_USER: laravel
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-laravel}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U laravel -d laravel"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  storage:
